@@ -1,0 +1,18 @@
+# Secrets : ne jamais commiter
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Données locales de l'agent
+*.db
+*.sqlite
+logs/
+mock_data/output/
