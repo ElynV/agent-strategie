@@ -180,3 +180,4 @@ class LlmPlanItem(BaseModel):
     indicators: list[str] = Field(default=[], max_length=5)
     cover_in_communication: bool = False
     targets: list[Target] = Field(default=[], max_length=5)
+    estimates: list[Estimate] = Field(default=[], max_length=5)

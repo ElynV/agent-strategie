@@ -1,8 +1,4 @@
 pydantic>=2
-httpx
-tenacity
 python-dotenv
-apscheduler
-structlog
 pytest
 ruff
