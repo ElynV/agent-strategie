@@ -1,0 +1,7 @@
+[
+  {"id": 1, "nom": "Paris", "type": "ville", "priorite": 1, "active": true},
+  {"id": 2, "nom": "Île-de-France", "type": "region", "priorite": 1, "active": true},
+  {"id": 3, "nom": "Lyon", "type": "ville", "priorite": 2, "active": true},
+  {"id": 4, "nom": "En ligne", "type": "en_ligne", "priorite": 2, "active": true},
+  {"id": 5, "nom": "Marseille", "type": "ville", "priorite": 3, "active": false}
+]

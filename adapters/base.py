@@ -1,4 +1,4 @@
-"""Interface commune : le reste de l'agent ne connaît que ces 5 méthodes."""
+"""Interface commune : le reste de l'agent ne connaît que ces méthodes."""
 
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -7,24 +7,31 @@ from models.schemas import BusinessOpportunity, Decision, Question, StartupProfi
 
 
 class Adapter(ABC):
-    # ----- Lecture -----
+    # ----- Lecture (app de référence) -----
     @abstractmethod
     def get_opportunities(self, since: datetime | None = None) -> list[BusinessOpportunity]:
-        """Opportunités business de l'agent 4 (seulement les nouvelles si 'since' est donné)."""
+        """Événements de l'agent 4 (seulement les nouveaux si 'since' est donné)."""
 
     @abstractmethod
     def get_profile(self) -> StartupProfile:
         """Objectifs, budget, disponibilités et zones de la startup."""
 
+    # ----- Lecture (app de l'équipe) -----
     @abstractmethod
-    def get_editorial_calendar(self) -> list[dict]:
-        """Calendrier éditorial de l'agent 2 (facultatif)."""
+    def get_answers(self) -> list[dict]:
+        """Questions auxquelles une cofondatrice a répondu : [{"objet": ..., "reponse": ...}]."""
 
-    # ----- Écriture -----
+    # ----- Écriture (app de l'équipe) -----
     @abstractmethod
-    def upsert_decision(self, decision: Decision) -> None:
-        """Crée ou remplace la décision qui a la même clé : jamais de doublon."""
+    def upsert_decision(self, decision: Decision) -> str:
+        """Crée ou met à jour LA stratégie de l'événement : jamais de doublon.
+        Ne touche jamais une stratégie déjà validée ou refusée par un humain.
+        Renvoie "cree", "mis_a_jour" ou "deja_validee"."""
 
     @abstractmethod
     def log_question(self, question: Question) -> None:
-        """Enregistre une question."""
+        """Enregistre une question (sans doublon)."""
+
+    @abstractmethod
+    def write_logs(self, entries: list[dict]) -> None:
+        """Écrit des entrées de journal au format Night Shift."""

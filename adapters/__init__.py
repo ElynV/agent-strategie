@@ -9,7 +9,7 @@ def get_adapter() -> Adapter:
     mode = os.getenv("API_MODE", "simulateur").strip().lower()
     if mode == "production":
         from adapters.production import ProductionAdapter
-        return ProductionAdapter(url=os.environ["API_URL"], key=os.environ["API_KEY"])
+        return ProductionAdapter()
     if mode == "simulateur":
         from adapters.simulator import SimulatorAdapter
         return SimulatorAdapter(data_dir=os.getenv("MOCK_DATA_DIR", "mock_data"))

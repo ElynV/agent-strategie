@@ -1,0 +1,6 @@
+[
+  {"id": 1, "rubrique": "presentation", "titre": "Qui sommes-nous", "contenu": "Startup du sport fondée par deux cofondatrices, data et engagement des supporters."},
+  {"id": 2, "rubrique": "objectifs", "titre": "Objectifs du trimestre", "contenu": "Gagner en notoriété dans l'écosystème du sport et signer nos premiers clients (clubs)."},
+  {"id": 3, "rubrique": "budget", "titre": "Budget événements du trimestre", "contenu": "1 500 € pour l'ensemble des événements.", "valeur": 1500},
+  {"id": 4, "rubrique": "disponibilites", "titre": "Disponibilités", "contenu": "Une cofondatrice disponible en semaine, les deux le vendredi."}
+]
