@@ -26,7 +26,10 @@ from pipeline.sanitize import detect_injection, sanitize  # noqa: E402
 from pipeline.score import find_conflicts, score  # noqa: E402
 from state import store  # noqa: E402
 
-logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s %(message)s")
+LOG_FILE = os.getenv("LOG_FILE", "logs/agent.log")
+os.makedirs(os.path.dirname(LOG_FILE) or ".", exist_ok=True)
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s %(message)s",
+                    handlers=[logging.StreamHandler(), logging.FileHandler(LOG_FILE, encoding="utf-8")])
 log = logging.getLogger("agent5")
 
 
