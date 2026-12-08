@@ -1,27 +1,45 @@
 """État persistant en SQLite : ce qui permet de reprendre après un crash sans doublon.
 
-- done   : clés des décisions déjà écrites (on ne les retraite pas)
-- outbox : décisions à écrire ; une écriture échouée reste là et repart au cycle suivant
-- cursor : date de la dernière lecture des opportunités
+- done      : clés déjà traitées (décision écrite, ou opportunité écartée) : on ne les retraite pas
+- outbox    : décisions et questions à écrire ; une écriture échouée reste là et repart au cycle suivant
+- meta      : date de la dernière lecture des opportunités (le curseur)
+- llm_cache : réponses du LLM déjà payées ; même demande = même réponse, 0 token
+- watch     : décisions dont la date limite approche (déclencheur « échéance »)
+- reminders : rappels d'échéance déjà faits (pour ne pas les refaire)
 """
 
 import json
 import os
 import sqlite3
-from datetime import datetime
+from contextlib import contextmanager
+from datetime import date, datetime
 
 DB_PATH = os.getenv("STATE_DB", "state.db")
 
 
-def _conn() -> sqlite3.Connection:
+@contextmanager
+def _conn():
+    """Ouvre la base, valide les changements, puis la ferme toujours (même en cas d'erreur)."""
     conn = sqlite3.connect(DB_PATH)
+    try:
+        _create_tables(conn)
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _create_tables(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS done (key TEXT PRIMARY KEY, at TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS outbox (key TEXT PRIMARY KEY, kind TEXT, payload TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT)")
-    return conn
+    conn.execute("CREATE TABLE IF NOT EXISTS llm_cache (key TEXT PRIMARY KEY, response TEXT, at TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS watch (key TEXT PRIMARY KEY, opportunity_id TEXT, "
+                 "title TEXT, verdict TEXT, deadline TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS reminders (key TEXT, days INTEGER, PRIMARY KEY (key, days))")
 
 
-# ----- décisions déjà traitées -----
+# ----- clés déjà traitées -----
 def is_done(key: str) -> bool:
     with _conn() as c:
         return c.execute("SELECT 1 FROM done WHERE key = ?", (key,)).fetchone() is not None
@@ -30,6 +48,12 @@ def is_done(key: str) -> bool:
 def mark_done(key: str) -> None:
     with _conn() as c:
         c.execute("INSERT OR IGNORE INTO done VALUES (?, ?)", (key, datetime.now().isoformat()))
+
+
+def unmark_done(key: str) -> None:
+    """Permet de réanalyser une opportunité (ex. « à surveiller » dont l'échéance approche)."""
+    with _conn() as c:
+        c.execute("DELETE FROM done WHERE key = ?", (key,))
 
 
 # ----- outbox -----
@@ -59,3 +83,59 @@ def get_cursor() -> datetime | None:
 def set_cursor(ts: datetime) -> None:
     with _conn() as c:
         c.execute("INSERT OR REPLACE INTO meta VALUES ('cursor', ?)", (ts.isoformat(),))
+
+
+def get_meta(name: str) -> str | None:
+    with _conn() as c:
+        row = c.execute("SELECT value FROM meta WHERE name = ?", (name,)).fetchone()
+    return row[0] if row else None
+
+
+def set_meta(name: str, value: str) -> None:
+    with _conn() as c:
+        c.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (name, value))
+
+
+# ----- cache des réponses du LLM -----
+def cache_get(key: str) -> dict | None:
+    with _conn() as c:
+        row = c.execute("SELECT response FROM llm_cache WHERE key = ?", (key,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def cache_put(key: str, response: dict) -> None:
+    with _conn() as c:
+        c.execute("INSERT OR REPLACE INTO llm_cache VALUES (?, ?, ?)",
+                  (key, json.dumps(response, ensure_ascii=False), datetime.now().isoformat()))
+
+
+# ----- échéances à surveiller -----
+def watch_put(key: str, opportunity_id: str, title: str, verdict: str, deadline: date | None) -> None:
+    with _conn() as c:
+        if deadline is None:
+            c.execute("DELETE FROM watch WHERE key = ?", (key,))
+        else:
+            c.execute("INSERT OR REPLACE INTO watch VALUES (?, ?, ?, ?, ?)",
+                      (key, opportunity_id, title, verdict, deadline.isoformat()))
+
+
+def watch_all() -> list[dict]:
+    with _conn() as c:
+        rows = c.execute("SELECT key, opportunity_id, title, verdict, deadline FROM watch").fetchall()
+    return [{"key": k, "opportunity_id": o, "title": t, "verdict": v, "deadline": date.fromisoformat(d)}
+            for k, o, t, v, d in rows]
+
+
+def watch_remove(key: str) -> None:
+    with _conn() as c:
+        c.execute("DELETE FROM watch WHERE key = ?", (key,))
+
+
+def reminder_done(key: str, days: int) -> bool:
+    with _conn() as c:
+        return c.execute("SELECT 1 FROM reminders WHERE key = ? AND days = ?", (key, days)).fetchone() is not None
+
+
+def mark_reminder(key: str, days: int) -> None:
+    with _conn() as c:
+        c.execute("INSERT OR IGNORE INTO reminders VALUES (?, ?)", (key, days))
