@@ -40,8 +40,10 @@ class ApiClient:
     def request(self, method: str, path: str, body=None, params: dict | None = None):
         url = self.url + path + ("?" + urllib.parse.urlencode(params) if params else "")
         data = json.dumps(body, ensure_ascii=False).encode() if body is not None else None
+        # un User-Agent explicite : certains serveurs refusent (403) celui de Python par défaut
         headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json",
-                   "Accept": "application/json"}
+                   "Accept": "application/json",
+                   "User-Agent": env_str("API_USER_AGENT", "agent5-strategie/1.0 (hackathon DIA3 equipe 3)")}
         retries = env_int("API_MAX_RETRIES", 3)
         for attempt in range(retries + 1):
             wait = 2 ** attempt
