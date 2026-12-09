@@ -1,4 +1,15 @@
+# Secrets : ne jamais les mettre dans l'image
 .env
+.env.*
+!.env.example
+
+# Données locales de l'agent
+*.db
+*.sqlite
+logs
+mock_data/output
+
+# Inutile dans l'image
 .git
 .venv
 venv
@@ -6,6 +17,3 @@ __pycache__
 *.pyc
 .pytest_cache
 .ruff_cache
-*.db
-logs
-mock_data/output

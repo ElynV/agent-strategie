@@ -5,6 +5,10 @@ on:
   push:
   pull_request:
 
+# droits minimum : le workflow lit le code, il ne peut rien écrire ni publier
+permissions:
+  contents: read
+
 jobs:
   tests:
     runs-on: ubuntu-latest
