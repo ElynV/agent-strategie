@@ -157,4 +157,3 @@ class ProductionAdapter(Adapter):
         self.team.request("PATCH", f"/strategies/{existing[0]['id']}", body=body)   # altérée : on la corrige
         log.warning("production.restore.correction evenement=%s", body["evenement_id"])
         return "restauree_correction"
-    

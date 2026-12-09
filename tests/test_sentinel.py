@@ -68,4 +68,3 @@ def test_sentinel_quiet_when_intact(agent):
 
     assert len(agent.questions()) == questions_avant            # aucune alerte parasite
     assert not any(e.get("action") == "securite" for e in agent.logs())
-    

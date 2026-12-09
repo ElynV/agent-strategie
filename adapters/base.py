@@ -46,4 +46,3 @@ class Adapter(ABC):
         """Réécrit telle quelle une stratégie que l'agent avait produite (après suppression/altération).
         Contrairement à upsert_decision, ne consulte pas l'état humain : c'est une réparation forcée.
         Renvoie "restauree_creation", "restauree_correction" ou "inchangee"."""
-        

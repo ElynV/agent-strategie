@@ -143,4 +143,3 @@ def _summarize(report: GuardReport) -> None:
     })
     log.warning("sentinel.bilan recreees=%d corrigees=%d validees=%d",
                 len(report.restored_deleted), len(report.restored_tampered), len(report.validated))
-    

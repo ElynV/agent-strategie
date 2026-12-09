@@ -102,4 +102,3 @@ class SimulatorAdapter(Adapter):
         status = "restauree_creation" if created else "restauree_correction"
         log.warning("simulator.restore evenement=%s type=%s", key, status)
         return status
-    
