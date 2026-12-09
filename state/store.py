@@ -6,6 +6,7 @@
 - llm_cache : réponses du LLM déjà payées ; même demande = même réponse, 0 token
 - watch     : décisions dont la date limite approche (déclencheur « échéance »)
 - reminders : rappels d'échéance déjà faits (pour ne pas les refaire)
+- written    : copie de référence de CE QUE L'AGENT A ÉCRIT (le gardien compare l'API à ceci)
 """
 
 import json
@@ -37,6 +38,7 @@ def _create_tables(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS watch (key TEXT PRIMARY KEY, opportunity_id TEXT, "
                  "title TEXT, verdict TEXT, deadline TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS reminders (key TEXT, days INTEGER, PRIMARY KEY (key, days))")
+    conn.execute("CREATE TABLE IF NOT EXISTS written (event_id TEXT PRIMARY KEY, body TEXT, validation TEXT)")
 
 
 # ----- clés déjà traitées -----
@@ -139,3 +141,24 @@ def reminder_done(key: str, days: int) -> bool:
 def mark_reminder(key: str, days: int) -> None:
     with _conn() as c:
         c.execute("INSERT OR IGNORE INTO reminders VALUES (?, ?)", (key, days))
+
+
+# ----- copie de référence pour le gardien -----
+def written_put(event_id: str, body: dict, validation: str = "en_attente") -> None:
+    """Mémorise la dernière version que L'AGENT a écrite pour cet événement (source de vérité)."""
+    with _conn() as c:
+        c.execute("INSERT OR REPLACE INTO written VALUES (?, ?, ?)",
+                  (str(event_id), json.dumps(body, ensure_ascii=False), validation))
+
+
+def written_all() -> list[dict]:
+    with _conn() as c:
+        rows = c.execute("SELECT event_id, body, validation FROM written").fetchall()
+    return [{"event_id": e, "body": json.loads(b), "validation": v} for e, b, v in rows]
+
+
+def written_set_validation(event_id: str, validation: str) -> None:
+    """Un humain a tranché (validée/refusée) : on le note, le gardien ne restaurera plus cet événement."""
+    with _conn() as c:
+        c.execute("UPDATE written SET validation = ? WHERE event_id = ?", (validation, str(event_id)))
+        

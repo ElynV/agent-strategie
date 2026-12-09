@@ -136,3 +136,19 @@ class ProductionAdapter(Adapter):
     def write_logs(self, entries: list[dict]) -> None:
         for i in range(0, len(entries), 500):             # lots de 500 au maximum
             self.team.request("POST", "/logs", body=entries[i:i + 500])
+
+    # ---------- gardien ----------
+    def list_strategies(self) -> list[dict]:
+        return self.team.list_all("/strategies")
+
+    def restore_strategy(self, body: dict) -> str:
+        existing = self.team.rows(self.team.request("GET", "/strategies",
+                                                    params={"evenement_id": body["evenement_id"]}))
+        if not existing:                                  # supprimée par une autre équipe : on la recrée
+            self.team.request("POST", "/strategies", body=body)
+            log.warning("production.restore.creation evenement=%s", body["evenement_id"])
+            return "restauree_creation"
+        self.team.request("PATCH", f"/strategies/{existing[0]['id']}", body=body)   # altérée : on la corrige
+        log.warning("production.restore.correction evenement=%s", body["evenement_id"])
+        return "restauree_correction"
+    

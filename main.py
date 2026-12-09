@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from adapters import get_adapter  # noqa: E402
+from adapters.mapping import decision_to_strategie  # noqa: E402
 from common.config import env_int, env_int_list, env_str  # noqa: E402
 from llm import client as llm  # noqa: E402
 from models.schemas import Decision, Question, Verdict, decision_key  # noqa: E402
@@ -25,6 +26,7 @@ from pipeline.filter import filter_opps  # noqa: E402
 from pipeline.guard import guard, safe_title  # noqa: E402
 from pipeline.sanitize import clean_opportunity, sanitize  # noqa: E402
 from pipeline.score import find_conflicts, score  # noqa: E402
+from pipeline.sentinel import guard_remote  # noqa: E402
 from state import store  # noqa: E402
 
 
@@ -89,7 +91,11 @@ def write(adapter, decisions: list[Decision], questions: list[Question], opps_by
         try:
             if kind == "decision":
                 d = Decision.model_validate(payload)              # format vérifié avant chaque écriture
-                if adapter.upsert_decision(d) != "deja_validee":
+                result = adapter.upsert_decision(d)
+                body = decision_to_strategie(d)                   # copie de référence pour le gardien
+                store.written_put(body["evenement_id"], body,
+                                  "humaine" if result == "deja_validee" else "en_attente")
+                if result != "deja_validee":
                     written += 1
                 o = opps_by_id.get(d.opportunity_id)
                 deadline = o.registration_deadline if o and d.verdict != Verdict.NO_GO else None
@@ -106,6 +112,24 @@ def write(adapter, decisions: list[Decision], questions: list[Question], opps_by
     return written, asked
 
 
+def run_sentinel(adapter, run_id: str) -> None:
+    """Passage du gardien : répare nos stratégies supprimées/altérées, journalise et alerte.
+
+    Les alertes passent par l'outbox (comme le reste) : une alerte non envoyée repart au cycle suivant.
+    """
+    report = guard_remote(adapter)
+    if report.journal:
+        store.outbox_put("secu_logs_" + run_id, "logs", {"entries": report.journal})
+    for q in report.questions:
+        if not store.is_done(q.key()):
+            store.outbox_put(q.key(), "question", q.model_dump(mode="json"))
+    if report.journal or report.questions:
+        write(adapter, [], [], {})                         # draine l'outbox (journaux + questions sécurité)
+    if report.touched:
+        log.warning("sentinel.alerte recreees=%d corrigees=%d (une attaque a été réparée)",
+                    len(report.restored_deleted), len(report.restored_tampered))
+
+
 # ---------------- journal Night Shift (route /logs) ----------------
 
 def _entry(run_id: str, action: str, **fields) -> dict:
@@ -120,7 +144,7 @@ def _entry(run_id: str, action: str, **fields) -> dict:
 
 def build_journal(run_id: str, trigger: str, opps, kept, decisions, questions) -> list[dict]:
     """Pour chaque action : ce qui a été fait, pourquoi, sources, ce qui n'était pas clair, tokens."""
-    model = env_str("LLM_MODEL", "claude-haiku-4-5") if env_str("LLM_MODE", "offline") == "anthropic" else "regles"
+    model = llm.model_name()
     j = [_entry(run_id, "collecte", raison=f"Déclencheur : {trigger}.",
                 resultat=f"{len(opps)} événements lus, {len(kept)} gardés après le filtre (passés, annulés, expirés, "
                          "déjà décidés et doublons écartés).",
@@ -191,6 +215,7 @@ def run_cycle(trigger: str = "manuel") -> None:
     journal = build_journal(run_id, trigger, opps, kept, decisions, questions)
     store.outbox_put("logs_" + run_id, "logs", {"entries": journal})
     written, asked = write(adapter, decisions, questions, {o.id: o for o in opps})
+    run_sentinel(adapter, run_id)                          # le gardien vérifie et répare la base
     store.set_cursor(datetime.now())
 
     u = llm.USAGE
@@ -268,6 +293,8 @@ def loop() -> None:
                 run_cycle("échéance")
             elif has_new_opportunities(adapter):
                 run_cycle("nouvelle_opportunité")
+            else:
+                run_sentinel(adapter, "veille_" + uuid.uuid4().hex[:8])   # surveillance seule à chaque poll
         except Exception as e:                                 # un cycle raté ne tue pas l'agent
             log.error("cycle.error erreur=%s", str(e)[:500])
         time.sleep(poll * 60)

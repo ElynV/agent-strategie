@@ -133,6 +133,7 @@ def decision_to_strategie(d: Decision) -> dict:
 
 
 def question_to_api(q: Question) -> dict:
-    objet = "profil" if q.context_id == "profil" else f"evenements/{q.context_id}"
+    objet = q.context_id if q.context_id in ("profil", "securite") else f"evenements/{q.context_id}"
     return {"question": q.question[:2000], "objet": objet, "sources": q.sources[:50],
             "priorite": "haute" if q.blocking else "normale", "statut": "ouverte", "extra": {"cle": q.key()}}
+    

@@ -35,3 +35,15 @@ class Adapter(ABC):
     @abstractmethod
     def write_logs(self, entries: list[dict]) -> None:
         """Écrit des entrées de journal au format Night Shift."""
+
+    # ----- Gardien : surveillance et réparation de nos propres écritures -----
+    @abstractmethod
+    def list_strategies(self) -> list[dict]:
+        """Relit TOUTES les stratégies de l'app de l'équipe (pour détecter suppressions et altérations)."""
+
+    @abstractmethod
+    def restore_strategy(self, body: dict) -> str:
+        """Réécrit telle quelle une stratégie que l'agent avait produite (après suppression/altération).
+        Contrairement à upsert_decision, ne consulte pas l'état humain : c'est une réparation forcée.
+        Renvoie "restauree_creation", "restauree_correction" ou "inchangee"."""
+        

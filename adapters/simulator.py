@@ -83,3 +83,20 @@ class SimulatorAdapter(Adapter):
     def write_logs(self, entries: list[dict]) -> None:
         path = self.out_dir / "logs.json"
         self._write_json(path, self._read_json(path, []) + entries)
+
+    # ---------- gardien ----------
+    def list_strategies(self) -> list[dict]:
+        return list(self._read_json(self.out_dir / "strategies.json", {}).values())
+
+    def restore_strategy(self, body: dict) -> str:
+        path = self.out_dir / "strategies.json"
+        strategies = self._read_json(path, {})
+        key = str(body["evenement_id"])
+        created = key not in strategies
+        validation = strategies.get(key, {}).get("validation", "en_attente")
+        strategies[key] = body | {"validation": validation}
+        self._write_json(path, strategies)
+        status = "restauree_creation" if created else "restauree_correction"
+        log.warning("simulator.restore evenement=%s type=%s", key, status)
+        return status
+    
