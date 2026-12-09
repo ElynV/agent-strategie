@@ -37,6 +37,7 @@ def _create_tables(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS watch (key TEXT PRIMARY KEY, opportunity_id TEXT, "
                  "title TEXT, verdict TEXT, deadline TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS reminders (key TEXT, days INTEGER, PRIMARY KEY (key, days))")
+    conn.execute("CREATE TABLE IF NOT EXISTS failures (key TEXT PRIMARY KEY, count INTEGER, last_error TEXT)")
 
 
 # ----- clés déjà traitées -----
@@ -71,6 +72,14 @@ def outbox_pending() -> list[tuple[str, str, dict]]:
 def outbox_remove(key: str) -> None:
     with _conn() as c:
         c.execute("DELETE FROM outbox WHERE key = ?", (key,))
+
+
+def record_failure(key: str, error: str) -> int:
+    """Compte les refus d'une écriture ; renvoie le nombre de refus."""
+    with _conn() as c:
+        c.execute("INSERT INTO failures VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = count + 1, "
+                  "last_error = excluded.last_error", (key, error[:300]))
+        return c.execute("SELECT count FROM failures WHERE key = ?", (key,)).fetchone()[0]
 
 
 # ----- curseur -----

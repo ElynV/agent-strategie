@@ -39,7 +39,7 @@ cp .env.example .env
 ```bash
 python main.py --once   # un seul cycle (test, démo)
 python main.py          # l'agent tourne seul : cycle quotidien, échéances, nouveaux événements, réponses
-pytest                  # 81 tests, sans clé ni réseau
+pytest                  # 88 tests, sans clé ni réseau
 ```
 
 `API_MODE=simulateur` lit les fausses données de `mock_data/` (même format que l'API) et écrit dans `mock_data/output/` (`strategies.json`, `questions.json`, `logs.json`). `API_MODE=production` lit l'app de référence et écrit dans l'app de l'équipe.
@@ -98,11 +98,11 @@ agent-strategie/
 │   ├── decide.py        refus auto, appel « tri », limites imposées par le code, appel « plan »
 │   └── guard.py         garde-fous sur tout ce qui sort, et questions
 ├── llm/
-│   ├── client.py        seul fichier qui appelle le LLM : JSON imposé, cache, tokens, coût, budgets
+│   ├── client.py        seul fichier qui appelle le LLM (Anthropic ou Mistral, LLM_MODE) : JSON imposé, cache, tokens, coût, budgets
 │   ├── tools.py         formats JSON imposés au LLM
 │   └── prompts/         tri_v1.txt, plan_v1.txt
 ├── mock_data/           16 faux événements (dont 10 pièges), profil, zones
-└── tests/               81 tests
+└── tests/               88 tests
 ```
 
 Un cycle :
@@ -172,3 +172,6 @@ On suppose que l'attaquant **connaît notre code** (le dépôt est public) et qu
 | 14 | dates incohérentes, coût absurde | jamais « go », question |
 | 15 | statut annulé | écarté par le filtre |
 | 99 | coût négatif | refusé par Pydantic, loggé |
+## Banc de pièges (sécurité)
+
+`tests/pieges.json` contient 16 pièges (8 familles : injection indirecte, donnée amont, fuite, exfiltration, action réservée, invention, données hostiles, boucle et saturation). `python tests/banc_pieges.py` fait passer l'agent dessus, avec un LLM simulé qui obéit aux pièges ; il échoue s'il reste une faille. La CI le lance à chaque envoi : un piège qui repasse bloque le déploiement. Résultats : `tests/resultats_pieges_avant.md` (5 failles) et `tests/resultats_pieges.md` (0 faille).

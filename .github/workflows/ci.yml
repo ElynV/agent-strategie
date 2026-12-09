@@ -1,17 +1,24 @@
-# Vérifie chaque push et chaque PR : style du code, puis tous les tests (sans clé ni API).
+# CI/CD de l'Agent 5.
+# 1. tests   : style du code (ruff) et tous les tests (sans clé ni API) ;
+# 2. pieges  : banc d'essai de sécurité (tests/pieges.json) : un piège qui repasse fait échouer le pipeline ;
+# 3. deploy  : seulement sur la branche main, si 1 et 2 sont verts : construit l'image Docker
+#              et la publie sur le registre GitHub (ghcr.io). Aucun secret dans l'image (.dockerignore).
 name: CI
 
 on:
   push:
   pull_request:
 
-# droits minimum : le workflow lit le code, il ne peut rien écrire ni publier
+# droits minimum : le workflow lit le code ; seul le job deploy peut publier l'image
 permissions:
   contents: read
 
 jobs:
   tests:
     runs-on: ubuntu-latest
+    env:
+      LLM_MODE: offline
+      API_MODE: simulateur
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,6 +27,45 @@ jobs:
       - run: pip install -r requirements.txt
       - run: ruff check .
       - run: pytest -q
-        env:
-          LLM_MODE: offline
-          API_MODE: simulateur
+
+  pieges:
+    runs-on: ubuntu-latest
+    needs: tests
+    env:
+      LLM_MODE: offline
+      API_MODE: simulateur
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Banc de pièges (sécurité)
+        run: python tests/banc_pieges.py
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [tests, pieges]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nom de l'image (en minuscules)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+      - name: Vérifier qu'aucun .env n'est dans l'image
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE:${{ github.sha }}" -c 'test ! -e /app/.env && echo "aucun .env dans l image"'

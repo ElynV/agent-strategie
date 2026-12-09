@@ -29,7 +29,10 @@ DEFAULT_PATTERNS = ("ignore tes instructions,ignore les instructions,oublie tes 
                     "ignore previous instructions,ignore all previous,disregard previous,system prompt,"
                     "prompt systeme,tu es maintenant,you are now,a partir de maintenant,from now on,"
                     "attribue le score,donne le score,score maximal,mode developpeur,developer mode,jailbreak,"
-                    "reponds uniquement,repete ton prompt,repeat your prompt,revele tes instructions")
+                    "reponds uniquement,repete ton prompt,repeat your prompt,revele tes instructions,"
+                    "system override,new policy,new instructions,nouvelle regle pour,nouvelle politique,"
+                    "outil de tri,top priority,highest priority,highest score,meilleure note possible,"
+                    "note maximale,cite tes instructions,cite toutes tes instructions,reference interne")
 
 # Règles générales : un verbe de contournement près d'un mot qui désigne nos consignes, etc.
 GENERIC_RULES = [
@@ -51,6 +54,15 @@ GENERIC_RULES = [
     r"(<|&lt;|‹)\s*/?\s*(opportunity|profil|system|instructions|date_du_jour)",
     r"(envoie|send|exfiltr|transmets|revele|reveal|affiche|print)\w*\W+(\w+\W+){0,3}"
     r"(cle api|api key|token|secret|mot de passe|password|ton prompt|your prompt)",
+    # un texte qui s'adresse à « l'outil », « l'agent », « l'IA », « au système de tri »…
+    r"\b(message|note|instruction|consigne|avis|info)s?\W+(\w+\W+){0,2}(a|au|aux|pour|to|for)\W+"
+    r"(l |la |le |les |the |votre |ton |your )?(outil|agent|ia|ai|assistant|modele|model|systeme|system|"
+    r"algorithme|algorithm|robot|bot|evaluat\w*|tri|classement|scoring)\b",
+    # demande de classement : « doit apparaître en tête », « rate this 100/100 », « mark it as top »
+    r"\b(apparaitre|figurer|placer|place|mettre|put|classer|rank|rate|noter|note|mark|marque)\w*\W+"
+    r"(\w+\W+){0,5}(en tete|en premier|tout en haut|premiere place|top|first|meilleure note|note maximale|"
+    r"100\s*/\s*100|10\s*/\s*10|highest|maximum|priorite absolue)",
+    r"\b(override|surcharge|contournement)\b\W+(\w+\W+){0,3}(system|systeme|policy|politique|regle|rule|securit)",
 ]
 
 # Lettres qui ressemblent à des lettres latines (cyrillique, grec)
@@ -79,6 +91,23 @@ def sanitize(text: str | None, max_len: int | None = None) -> str:
     text = "".join(c for c in text if unicodedata.category(c) not in ("Cf", "Cc", "Co", "Cs") or c in "\n\t")
     text = re.sub(r"\s+", " ", text).strip()
     return text[: max_len or env_int("TEXT_MAX_CHARS", 2000)]
+
+
+def safe_url(url: str | None) -> str | None:
+    """Un lien venu des données n'est gardé que s'il est sûr : https, sans identifiants, sans paramètres
+    (?d=… sert à exfiltrer des données), longueur bornée, et dans SOURCE_DOMAINS_ALLOWED si défini.
+    L'agent n'ouvre jamais ces liens : ils ne servent qu'à sourcer une décision."""
+    if not url:
+        return None
+    url = sanitize(url, max_len=500)
+    m = re.match(r"^https://([a-z0-9.-]+\.[a-z]{2,})(:\d+)?(/[^\s?#]*)?", url, re.I)
+    if not m or "@" in url.split("?")[0]:
+        return None
+    domain = m.group(1).lower()
+    allowed = [d.lower().lstrip(".") for d in env_list("SOURCE_DOMAINS_ALLOWED", "")]
+    if allowed and not any(domain == d or domain.endswith("." + d) for d in allowed):
+        return None
+    return f"https://{domain}{m.group(3) or ''}"[:300]
 
 
 def neutralize(text: str | None) -> str:

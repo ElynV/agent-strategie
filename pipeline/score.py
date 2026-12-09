@@ -66,8 +66,14 @@ def score(opps: list[BusinessOpportunity], profile: StartupProfile, today: date,
     for o in opps:
         s, reasons = score_one(o, profile, today)
         scored.append(Scored(opportunity=o, key=keys[o.id], score=s, score_reasons=reasons))
-    scored.sort(key=lambda x: x.score, reverse=True)
-    top = scored[:env_int("TOP_K", 10)]
+    # à score égal : le moins cher d'abord (coût inconnu en dernier), puis la date limite la plus proche
+    scored.sort(key=lambda x: (-x.score,
+                               x.opportunity.cost_eur if x.opportunity.cost_eur is not None else float("inf"),
+                               x.opportunity.registration_deadline or date.max))
+    # TOP_K ne limite que les événements qui partiront au LLM ; les scores faibles sont refusés
+    # automatiquement dès ce cycle (0 token), au lieu d'être repoussés au cycle suivant
+    min_llm = env_int("MIN_SCORE_FOR_LLM", 50)
+    top = [s for s in scored if s.score >= min_llm][:env_int("TOP_K", 10)] + [s for s in scored if s.score < min_llm]
     log.info("score.done n_in=%d n_out=%d", len(opps), len(top))
     return top
 

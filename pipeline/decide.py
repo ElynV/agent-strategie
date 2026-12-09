@@ -17,7 +17,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from common.config import env_int, env_map, env_str
-from llm.client import call_tool
+from llm.client import call_tool, provider
 from llm.tools import PLAN_SCHEMA, PLAN_TOOL, TRI_SCHEMA, TRI_TOOL
 from models.schemas import (
     ActionPlan,
@@ -209,7 +209,7 @@ def _apply_limits(scored: list[Scored], tri: dict[str, LlmTriItem], profile: Sta
 def decide(scored: list[Scored], profile: StartupProfile, today: date | None = None) -> list[Decision]:
     today = today or date.today()
     threshold = env_int("MIN_SCORE_FOR_LLM", 50)
-    offline = env_str("LLM_MODE", "offline") != "anthropic"
+    offline = provider() is None
     auto = [s for s in scored if s.score < threshold]
     to_llm = [s for s in scored if s.score >= threshold]
     log.info("decide.start refus_auto=%d vers_llm=%d mode=%s", len(auto), len(to_llm), "offline" if offline else "llm")

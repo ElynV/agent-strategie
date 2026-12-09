@@ -59,10 +59,13 @@ def _is_private_person(text: str, is_function: bool = True) -> bool:
 
 def _allowed_numbers(o: BusinessOpportunity, d: Decision, profile: StartupProfile) -> set[str]:
     """Les chiffres qu'on a le droit de citer : ceux des données et des estimations avec hypothèses."""
-    nums = {f"{o.cost_eur:g}"} if o.cost_eur is not None else set()
+    def forms(x: float) -> set[str]:
+        return {f"{x:g}", f"{x:.0f}", f"{x:.2f}".rstrip("0").rstrip(".")}
+    nums = forms(o.cost_eur) if o.cost_eur is not None else set()
     if profile.budget_eur is not None:
-        nums.add(f"{profile.budget_eur:g}")
-    nums |= {f"{e.value:g}" for e in d.estimates}
+        nums |= forms(profile.budget_eur)
+    for e in d.estimates:
+        nums |= forms(e.value)
     return nums
 
 
@@ -104,6 +107,10 @@ class Cleaner:
 
 def _profile_questions(profile: StartupProfile) -> list[Question]:
     q = []
+    if "suspect_injection" in profile.flags:
+        q.append(Question(context_id="profil", blocking=True, question=(
+            "Une rubrique du profil contient un texte qui tente de manipuler l'agent : elle a été ignorée. "
+            "Pouvez-vous la vérifier ?")))
     if not profile.objectives:
         q.append(Question(context_id="profil", blocking=True,
                           question="Quels sont les objectifs prioritaires ce trimestre (clients, financement, notoriété) ?"))
@@ -188,7 +195,7 @@ def guard(decisions: list[Decision], scored: list[Scored],
                                           ("la date limite d'inscription", o.registration_deadline),
                                           ("la date", o.start_date)) if v is None]
         if missing:
-            verb = "quel est" if len(missing) == 1 else "quels sont"
+            verb = "quels sont" if len(missing) > 1 else ("quelle est" if missing[0].startswith("la ") else "quel est")
             qs.append(Question(context_id=o.id, question=f"{safe_title(o)} : {verb} {', '.join(missing)} ?", sources=d.sources))
         if "suspect_injection" in o.flags:
             qs.append(Question(context_id=o.id, sources=d.sources, question=(

@@ -151,3 +151,22 @@ def test_deadline_trigger(agent, monkeypatch):
     monkeypatch.setenv("TODAY", "2027-01-10")             # 10 jours avant : seuil de 15 jours atteint
     assert agent.main.check_deadlines(get_adapter()) is True
     assert agent.main.check_deadlines(get_adapter()) is False   # pas deux rappels pour le même seuil
+
+
+def test_low_scores_are_decided_in_first_cycle(agent):
+    """Les scores faibles (hors budget, incohérent) sont refusés dès le 1er cycle, pas repoussés."""
+    strategies, _ = agent.run()
+    assert strategies["8"]["decision"] == "non"           # hors budget et hors zone : refus automatique
+    assert strategies["14"]["decision"] == "non"          # données incohérentes
+    before = len(agent.decisions())
+    agent.run()
+    assert len(agent.decisions()) == before               # la relance n'écrit rien de nouveau
+
+
+def test_verify_script_passes(agent, monkeypatch):
+    import subprocess
+    import sys
+    agent.run()
+    r = subprocess.run([sys.executable, "verify.py"], capture_output=True, text=True,
+                       env={**__import__("os").environ, "MOCK_DATA_DIR": str(agent.data)})
+    assert r.returncode == 0, r.stdout + r.stderr

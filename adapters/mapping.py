@@ -14,6 +14,7 @@ from datetime import date
 
 from common.config import env_map
 from models.schemas import BusinessOpportunity, Decision, Objective, Question, StartupProfile
+from pipeline.sanitize import detect_injection, safe_url
 
 DEFAULT_OBJECTIVE_KEYWORDS = ("client:clients,commercial:clients,vente:clients,prospect:clients,"
                               "financ:financement,lever:financement,investiss:financement,subvention:financement,"
@@ -59,16 +60,20 @@ def evenement_to_opportunity(row: dict) -> BusinessOpportunity:
         description=str(row.get("description") or ""),
         audience=row.get("public_attendu"),
         status=str(row.get("statut") or "a_venir"),
-        source_url=row.get("url_source") or (str(sources[0]) if sources else None),
+        source_url=safe_url(row.get("url_source") or (str(sources[0]) if sources else None)),
     )
 
 
 def profile_from_api(profil_rows: list[dict], zone_rows: list[dict]) -> StartupProfile:
     """Les rubriques de /profil et les zones actives de /zones -> StartupProfile."""
     keywords = env_map("OBJECTIVE_KEYWORDS", DEFAULT_OBJECTIVE_KEYWORDS)
-    objectives, budget, availability = [], None, []
+    objectives, budget, availability, flags = [], None, [], []
     for r in profil_rows:
         if r.get("deleted_at"):
+            continue
+        if detect_injection(f"{r.get('titre') or ''} {r.get('contenu') or ''}"):   # donnée, jamais consigne
+            if "suspect_injection" not in flags:
+                flags.append("suspect_injection")
             continue
         text = unicodedata.normalize("NFKD", f"{r.get('titre') or ''} {r.get('contenu') or ''}".lower())
         rubrique, text = r.get("rubrique"), "".join(c for c in text if not unicodedata.combining(c))
@@ -83,12 +88,12 @@ def profile_from_api(profil_rows: list[dict], zone_rows: list[dict]) -> StartupP
                 budget = _num(re.sub(r"[\s.]", "", m.group(1))) if m else None
         elif rubrique == "disponibilites" and r.get("contenu"):
             availability.append(str(r["contenu"]))
-    zones = sorted((z for z in zone_rows if z.get("active", True) and not z.get("deleted_at")),
-                   key=lambda z: z.get("priorite") or 2)
+    zones = sorted((z for z in zone_rows if z.get("active", True) and not z.get("deleted_at")
+                    and not detect_injection(str(z.get("nom") or ""))), key=lambda z: z.get("priorite") or 2)
     return StartupProfile(objectives=objectives, budget_eur=budget,
                           availability=" ; ".join(availability)[:1000] or None,
                           zones=[str(z.get("nom")) for z in zones if z.get("nom")],
-                          zone_ids=[str(z["id"]) for z in zones if z.get("id") is not None])
+                          zone_ids=[str(z["id"]) for z in zones if z.get("id") is not None], flags=flags)
 
 
 # ---------- sorties ----------

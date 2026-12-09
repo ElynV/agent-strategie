@@ -27,7 +27,10 @@ class SimulatorAdapter(Adapter):
     def _read_json(self, path: Path, default):
         if not path.exists():
             return default
-        return json.loads(path.read_text(encoding="utf-8"))
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"{path.name} illisible (JSON cassé) : {e}") from None
 
     def _write_json(self, path: Path, data) -> None:
         # écriture dans un fichier temporaire puis renommage : pas de fichier à moitié écrit
