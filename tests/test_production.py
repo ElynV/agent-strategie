@@ -76,3 +76,11 @@ def test_refuses_missing_key_or_http(monkeypatch):
     monkeypatch.setenv("REFERENCE_API_KEY", "x")
     with pytest.raises(ValueError):
         ProductionAdapter()
+
+
+def test_never_patches_another_event_strategy(api):
+    """Si l'API ignorait le filtre evenement_id, on ne modifie pas la stratégie d'un autre événement."""
+    adapter, sent, existing = api
+    existing["strategies"] = [{"id": 9, "evenement_id": 77, "validation": "en_attente"}]
+    assert adapter.upsert_decision(decision()) == "cree"
+    assert sent[-1][0] == "POST"

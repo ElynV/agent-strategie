@@ -7,6 +7,7 @@ Usage :
 
 import logging
 import os
+import re
 import sys
 import time
 import uuid
@@ -108,7 +109,16 @@ def write(adapter, decisions: list[Decision], questions: list[Question], opps_by
             store.outbox_remove(key)
             store.mark_done(key)
         except Exception as e:
-            log.warning("write.failed kind=%s key=%s erreur=%s (réessai au prochain cycle)", kind, key, str(e)[:300])
+            msg = str(e)
+            refused = re.search(r"HTTP 4(0[0-9]|1[0-9]|2[0-8]|[3-9][0-9])\b", msg)   # refus définitif (pas 429)
+            count = store.record_failure(key, msg)
+            if refused and count >= env_int("WRITE_MAX_REFUSALS", 3):
+                store.outbox_remove(key)                   # on accepte le refus : plus de nouvelle tentative
+                store.mark_done(key)                       # ni au prochain cycle (sauf si l'événement change)
+                log.error("write.abandon kind=%s key=%s refus=%d erreur=%s (écriture abandonnée, à vérifier)",
+                          kind, key, count, msg[:300])
+            else:
+                log.warning("write.failed kind=%s key=%s erreur=%s (réessai au prochain cycle)", kind, key, msg[:300])
     return written, asked
 
 
@@ -144,7 +154,7 @@ def _entry(run_id: str, action: str, **fields) -> dict:
 
 def build_journal(run_id: str, trigger: str, opps, kept, decisions, questions) -> list[dict]:
     """Pour chaque action : ce qui a été fait, pourquoi, sources, ce qui n'était pas clair, tokens."""
-    model = llm.model_name()
+    model = llm.model_name() if llm.provider() else "regles"
     j = [_entry(run_id, "collecte", raison=f"Déclencheur : {trigger}.",
                 resultat=f"{len(opps)} événements lus, {len(kept)} gardés après le filtre (passés, annulés, expirés, "
                          "déjà décidés et doublons écartés).",
@@ -200,8 +210,15 @@ def run_cycle(trigger: str = "manuel") -> None:
              env_str("API_MODE", "simulateur"), env_str("LLM_MODE", "offline"))
     prompt_version = env_str("PROMPT_VERSION", "v1")
 
-    profile = adapter.get_profile()
-    opps = load_opportunities(adapter)                     # tout est relu : rien n'est perdu
+    try:                                                   # une API illisible ou saturée : cycle abandonné proprement
+        profile = adapter.get_profile()
+        opps = load_opportunities(adapter)                 # tout est relu : rien n'est perdu
+    except Exception as e:
+        log.error("cycle.abandon run_id=%s raison=lecture impossible (%s) : nouvel essai au prochain cycle",
+                  run_id, str(e)[:200])
+        return
+    if profile.flags:
+        log.warning("profil.alerte drapeaux=%s (rubrique suspecte ignorée)", ",".join(profile.flags))
     for o in opps:
         if o.flags:
             log.warning("sanitize.alerte id=%s drapeaux=%s", o.id, ",".join(o.flags))

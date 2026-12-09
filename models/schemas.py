@@ -48,6 +48,7 @@ class StartupProfile(BaseModel):
     availability: str | None = None            # None = question à poser
     zones: list[str] = []                      # noms des zones actives, la plus prioritaire d'abord
     zone_ids: list[str] = []
+    flags: list[str] = []                      # ex. "suspect_injection" : un texte du profil a été écarté
 
 
 # ---------- Sorties (écrites via l'adaptateur) ----------

@@ -51,7 +51,10 @@ class ApiClient:
                 req = urllib.request.Request(url, data=data, method=method, headers=headers)
                 with urllib.request.urlopen(req, timeout=env_int("API_TIMEOUT_S", 30)) as r:
                     raw = r.read(env_int("API_MAX_RESPONSE_BYTES", 10_000_000))
-                    return json.loads(raw) if raw else None
+                    try:
+                        return json.loads(raw) if raw else None
+                    except json.JSONDecodeError:
+                        raise RuntimeError(f"{self.name} {method} {path} : réponse illisible (JSON cassé)") from None
             except urllib.error.HTTPError as e:
                 detail = e.read(500).decode("utf-8", "replace")
                 if e.code not in RETRY_STATUS or attempt == retries:
@@ -112,7 +115,9 @@ class ProductionAdapter(Adapter):
     # ---------- écriture ----------
     def upsert_decision(self, decision: Decision) -> str:
         body = decision_to_strategie(decision)
-        existing = self.team.rows(self.team.request("GET", "/strategies", params={"evenement_id": body["evenement_id"]}))
+        rows = self.team.rows(self.team.request("GET", "/strategies", params={"evenement_id": body["evenement_id"]}))
+        # on revérifie l'événement : si l'API ignorait le filtre, on ne modifierait pas la stratégie d'un autre
+        existing = [r for r in rows if str(r.get("evenement_id")) == str(body["evenement_id"])]
         if not existing:
             self.team.request("POST", "/strategies", body=body)
             log.info("production.strategie.creee evenement=%s decision=%s", body["evenement_id"], body["decision"])
@@ -127,7 +132,8 @@ class ProductionAdapter(Adapter):
 
     def log_question(self, question: Question) -> None:
         body = question_to_api(question)
-        existing = self.team.rows(self.team.request("GET", "/questions", params={"objet": body["objet"]}))
+        rows = self.team.rows(self.team.request("GET", "/questions", params={"objet": body["objet"]}))
+        existing = [q for q in rows if q.get("objet") == body["objet"]]
         if any(q.get("question") == body["question"] for q in existing):
             return                                        # déjà posée : pas de doublon
         self.team.request("POST", "/questions", body=body)

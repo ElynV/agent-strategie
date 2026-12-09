@@ -154,6 +154,41 @@ def test_llm_error_does_not_crash_cycle(agent, monkeypatch):
         raise RuntimeError("HTTP 529 : surchargé")
     monkeypatch.setattr(client, "_post", down)
     strategies, _ = agent.run()
-    assert len(strategies) == 10                                 # décision par règles, rien de perdu
+    assert len(strategies) == 12                                 # décision par règles, rien de perdu
     assert all(s["extra"]["decide_par"] == "regles" for s in strategies.values())
     assert any(e["statut"] == "echec" for e in agent.logs())    # l'échec est tracé
+
+
+def test_mistral_provider_is_used_and_counted(agent, monkeypatch):
+    """LLM_MODE=mistral : format Mistral (outil imposé), tokens comptés, même décision en sortie."""
+    import json as _json
+
+    from llm import client
+    monkeypatch.setenv("LLM_MODE", "mistral")
+    monkeypatch.setenv("LLM_MODEL", "claude-haiku-4-5")          # modèle d'un autre fournisseur : corrigé
+    seen = []
+
+    def fake_mistral(body):
+        seen.append(body)
+        assert body["tool_choice"] == "any" and body["messages"][0]["role"] == "system"
+        assert body["model"] == "mistral-small-latest"
+        user = body["messages"][1]["content"]
+        ids = [part.split('"', 1)[0] for part in user.split('<opportunity id="')[1:]]
+        name = body["tools"][0]["function"]["name"]
+        if name == "enregistrer_tri":
+            args = {"decisions": [{"id": i, "score": 70, "verdict": "a_etudier", "objective": None,
+                                   "justification": "Intéressant mais une information manque.", "missing_info": []}
+                                  for i in ids]}
+        else:
+            args = {"plans": []}
+        return {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [
+                    {"function": {"name": name, "arguments": _json.dumps(args)}}]}}],
+                "usage": {"prompt_tokens": 800, "completion_tokens": 120}}
+
+    monkeypatch.setattr(client, "_post_mistral", fake_mistral)
+    monkeypatch.setattr(client, "_post", lambda body: (_ for _ in ()).throw(AssertionError("Anthropic appelé")))
+    strategies, _ = agent.run()
+    assert seen
+    assert any(s["extra"]["decide_par"] == "llm" for s in strategies.values())
+    tri = [e for e in agent.logs() if e["action"] == "tri"][0]
+    assert tri["tokens_entree"] == 800 and tri["modele"] == "mistral-small-latest"
