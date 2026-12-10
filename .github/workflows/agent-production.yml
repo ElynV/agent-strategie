@@ -1,0 +1,33 @@
+name: agent-production
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+jobs:
+  run-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer les dependances
+        run: pip install -r requirements.txt
+
+      - name: Lancer l'agent (un cycle)
+        env:
+          API_MODE: production
+          REFERENCE_API_URL: https://reference.dia3.certif.academy/api/v1
+          TEAM_API_URL: https://e3.dia3.certif.academy/api/v1
+          REFERENCE_API_KEY: ${{ secrets.REFERENCE_API_KEY }}
+          TEAM_API_KEY: ${{ secrets.TEAM_API_KEY }}
+          LLM_MODE: anthropic
+          LLM_MODEL: claude-haiku-4-5
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: python main.py --once
