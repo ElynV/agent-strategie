@@ -189,4 +189,3 @@ def written_set_validation(event_id: str, validation: str) -> None:
     """Un humain a tranché (validée/refusée) : on le note, le gardien ne restaurera plus cet événement."""
     with _conn() as c:
         c.execute("UPDATE written SET validation = ? WHERE event_id = ?", (validation, str(event_id)))
-        
