@@ -40,6 +40,25 @@ def _create_tables(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS reminders (key TEXT, days INTEGER, PRIMARY KEY (key, days))")
     conn.execute("CREATE TABLE IF NOT EXISTS failures (key TEXT PRIMARY KEY, count INTEGER, last_error TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS written (event_id TEXT PRIMARY KEY, body TEXT, validation TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS questioned (event_id TEXT PRIMARY KEY, at TEXT)")
+
+
+# ----- événements déjà questionnés (une seule question ouverte par événement) -----
+def questioned_all() -> set[str]:
+    """Événements pour lesquels une question a déjà été posée lors d'un cycle précédent."""
+    with _conn() as c:
+        return {row[0] for row in c.execute("SELECT event_id FROM questioned").fetchall()}
+
+
+def questioned_mark(event_id: str) -> None:
+    with _conn() as c:
+        c.execute("INSERT OR IGNORE INTO questioned VALUES (?, ?)", (event_id, datetime.now().isoformat()))
+
+
+def questioned_clear(event_id: str) -> None:
+    """À appeler quand l'événement est résolu (réponse humaine) : on autorise de nouveau une question."""
+    with _conn() as c:
+        c.execute("DELETE FROM questioned WHERE event_id = ?", (event_id,))
 
 
 # ----- clés déjà traitées -----
@@ -170,3 +189,4 @@ def written_set_validation(event_id: str, validation: str) -> None:
     """Un humain a tranché (validée/refusée) : on le note, le gardien ne restaurera plus cet événement."""
     with _conn() as c:
         c.execute("UPDATE written SET validation = ? WHERE event_id = ?", (validation, str(event_id)))
+        

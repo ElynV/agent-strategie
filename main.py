@@ -80,13 +80,26 @@ def load_opportunities(adapter, since=None) -> list:
     return opps
 
 
-def write(adapter, decisions: list[Decision], questions: list[Question], opps_by_id: dict) -> tuple[int, int]:
-    """Outbox d'abord, puis écriture validée : une écriture échouée repart au cycle suivant."""
+def write(adapter, decisions: list[Decision], questions: list[Question], opps_by_id: dict,
+          prior_questioned: frozenset[str] = frozenset()) -> tuple[int, int]:
+    """Outbox d'abord, puis écriture validée : une écriture échouée repart au cycle suivant.
+
+    prior_questioned : événements déjà questionnés lors d'un cycle PRÉCÉDENT. On ne repose
+    pas de question (même reformulée par le LLM) sur un tel événement, pour ne pas noyer les
+    cofondatrices. Les questions distinctes d'un même cycle, et les alertes "profil"/"securite",
+    restent toutes écrites.
+    """
     for d in decisions:
         store.outbox_put(d.key, "decision", d.model_dump(mode="json"))
     for q in questions:
-        if not store.is_done(q.key()):                     # une question déjà posée ne l'est pas deux fois
-            store.outbox_put(q.key(), "question", q.model_dump(mode="json"))
+        if store.is_done(q.key()):                         # une question déjà posée ne l'est pas deux fois
+            continue
+        is_event = q.context_id not in ("profil", "securite")
+        if is_event and q.context_id in prior_questioned:  # déjà questionné un cycle avant : on ne relance pas
+            continue
+        store.outbox_put(q.key(), "question", q.model_dump(mode="json"))
+        if is_event:
+            store.questioned_mark(q.context_id)
     written = asked = 0
     for key, kind, payload in store.outbox_pending():
         try:
@@ -231,7 +244,11 @@ def run_cycle(trigger: str = "manuel") -> None:
         log_decision(d)
     journal = build_journal(run_id, trigger, opps, kept, decisions, questions)
     store.outbox_put("logs_" + run_id, "logs", {"entries": journal})
-    written, asked = write(adapter, decisions, questions, {o.id: o for o in opps})
+    for o in opps:                                          # une réponse humaine rouvre la question de l'événement
+        if o.human_answer:
+            store.questioned_clear(o.id)
+    prior_questioned = store.questioned_all()               # instantané : événements questionnés aux cycles PRÉCÉDENTS
+    written, asked = write(adapter, decisions, questions, {o.id: o for o in opps}, prior_questioned)
     run_sentinel(adapter, run_id)                          # le gardien vérifie et répare la base
     store.set_cursor(datetime.now())
 
